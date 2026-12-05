@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex,nofollow">
+<title>Recovery Lab | Synthetic Demo</title>
+<style>
+:root{color-scheme:dark;--ink:#fbf0f2;--muted:#c1b0b5;--line:#49343b;--accent:#ff7d96;--panel:#20191e;--base:#130f13}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:radial-gradient(ellipse at 90% 0,#361a26,transparent 38rem),var(--base);font:16px/1.52 system-ui,sans-serif;padding:0 max(16px,env(safe-area-inset-right)) 48px max(16px,env(safe-area-inset-left));overflow-wrap:anywhere}
+main{max-width:800px;margin:auto}header{padding:36px 0 12px}h1{font-size:clamp(2.2rem,8vw,4.1rem);margin:0;line-height:1.06;letter-spacing:-.06em}h2{font-size:1.25rem;margin:0 0 10px}h3{margin:0 0 5px}p{margin:5px 0 13px}.eyebrow{font:600 .78rem/1.4 ui-monospace,monospace;letter-spacing:.12em;color:var(--accent);text-transform:uppercase}.note,small{color:var(--muted)}.panel,.mission{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;margin:14px 0}.panel strong{color:var(--accent)}
+label{display:block;font-weight:600;margin:9px 0 4px}input,textarea,select,button,summary{font:inherit;font-size:16px}input:not([type=checkbox]),textarea,select{width:100%;color:var(--ink);border:1px solid #7b5964;border-radius:9px;background:var(--base);padding:10px;min-height:46px}textarea{min-height:88px;resize:vertical}button,summary{min-height:44px;cursor:pointer}button{background:#39242e;color:var(--ink);border:1px solid #8d5668;border-radius:10px;padding:9px 12px;font-weight:650}button.primary{background:var(--accent);color:#220b13;border-color:var(--accent)}button:disabled{opacity:.55;cursor:not-allowed}summary{padding:8px 0;color:#ffc0cc}:focus-visible{outline:3px solid #ffd4a4;outline-offset:3px}.row{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}.badge{display:inline-block;border:1px solid #8d5668;border-radius:30px;padding:3px 9px;color:#ffb6c4;font-size:.86rem}.sub{white-space:pre-wrap}.history{padding-left:22px}.history li{margin-bottom:9px}.check{display:flex;gap:9px;align-items:center;min-height:44px}.check input{width:22px;height:22px;flex:none}#notice{min-height:1.5em;color:#ffc3ae}#storage{font-size:.9rem}details{margin-top:9px}.actions{border-top:1px solid var(--line);margin-top:12px;padding-top:9px}.trail{margin-top:8px}.error{color:#ffc3ae}footer{color:var(--muted);margin-top:20px;font-size:.9rem}
+</style>
+</head>
+<body>
+<main>
+<header><div class="eyebrow">⟐ OFFLINE RECOVERY / SYNTHETIC DEMO</div><h1>Handoff Lab</h1><p class="note">Use fictional sample data only. This demo saves to this browser, never sends data, and cannot authorize real work.</p></header>
+<section class="panel" aria-label="Sandbox status"><strong>OFFLINE SIMULATION</strong><p>Use synthetic data only. Role switching tests permissions; it does not authenticate anyone. Nothing is sent to an agent.</p><div id="storage"></div></section>
+<section class="panel"><h2>Control desk</h2><label for="actor">Simulate actor</label><select id="actor"></select>
+<form id="create"><label for="title">Mission title</label><input id="title" maxlength="90" required placeholder="Review a synthetic handoff"><label for="route">Assign to</label><select id="route" required></select><label for="objective">Objective and boundaries</label><textarea id="objective" maxlength="600" required placeholder="Use synthetic evidence only."></textarea><div class="row"><button type="submit" class="primary">Create mission</button><button id="sample" type="button">Fill sample</button></div></form>
+</section>
+<p id="notice" role="status" aria-live="polite"></p>
+<section aria-labelledby="mh"><h2 id="mh">Mission queue</h2><div id="queue"></div></section>
+<footer>Local sandbox · No network, no integrations, no production changes. C10 remains pinned. Activation is on hold.</footer>
+</main>
+<script>
+"use strict";
+const Recovery = (() => {
+  const agents = Object.freeze({owner:"Owner",operator:"Operator",coordinator:"Coordinator",engineer:"Engineer",reviewer:"Reviewer"});
+  const labels = {pending:"Approval needed",approved:"Approved",running:"In progress",submitted:"Owner review",done:"Completed",failed:"Failed",interrupted:"Interrupted",cancelled:"Cancelled"};
+  const types = ["create","approve","start","submit","accept","fail","interrupt","retry","cancel"];
+  const has = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
+  function check(ok,msg) { if (!ok) throw new Error(msg); }
+  function field(value,max,label) {
+    check(typeof value==="string" && value.trim().length>0 && value.length<=max, label+" is required (max "+max+" characters).");
+    return value.trim();
+  }
+  function allowed(m, actor) {
+    if (!m || !has(agents,actor)) return [];
+    if (actor==="owner") {
+      return ({pending:["approve","cancel"],approved:["cancel"],running:["interrupt","cancel"],submitted:["accept","cancel"],failed:["retry","cancel"],interrupted:["retry","cancel"]})[m.status] || [];
+    }
+    if (actor!==m.assignee) return [];
+    return ({approved:["start"],running:["submit","fail","interrupt"]})[m.status] || [];
+  }
+  function replay(events) {
+    check(Array.isArray(events)&&events.length<=1500,"Invalid or full mission log.");
+    const missions = new Map();
+    for (const e of events) {
+      check(e && typeof e==="object" && types.includes(e.type) && typeof e.actor==="string" && has(agents,e.actor),"Invalid event or actor.");
+      check(typeof e.id==="string" && /^[a-z0-9-]{6,80}$/.test(e.id),"Invalid mission ID.");
+      check(typeof e.at==="string"&&e.at.length===24&&Number.isFinite(Date.parse(e.at))&&new Date(e.at).toISOString()===e.at,"Invalid event date.");
+      const data=e.data;
+      check(data && typeof data==="object" && !Array.isArray(data),"Invalid event data.");
+      let m=missions.get(e.id);
+      if(e.type==="create"){
+        check(!m,"Mission ID already exists.");
+        check(e.actor==="owner"||e.actor==="operator"||e.actor==="coordinator","This role cannot create missions.");
+        check(typeof data.assignee==="string"&&data.assignee!=="owner"&&has(agents,data.assignee),"Choose a registered agent.");
+        const mission={id:e.id,title:field(data.title,90,"Title"),objective:field(data.objective,600,"Objective"),assignee:data.assignee,creator:e.actor,status:"pending",attempt:1,history:[e],result:null};
+        missions.set(e.id,mission);
+        continue;
+      }
+      check(m && allowed(m,e.actor).includes(e.type),"This action is not allowed for this role or status.");
+      check(data.attempt===m.attempt,"This action refers to a stale attempt.");
+      switch(e.type){
+        case "approve": check(data.confirmed===true,"Confirm approval for this exact mission and attempt.");m.status="approved";break;
+        case "start": m.status="running";break;
+        case "submit":
+          m.result={summary:field(data.summary,1000,"Result"),evidence:field(data.evidence,1000,"Evidence")};m.status="submitted";break;
+        case "accept": check(data.confirmed===true,"Confirm review of the submitted result and evidence.");m.status="done";break;
+        case "fail": case "interrupt": case "cancel":
+          field(data.reason,400,"Reason");m.status={fail:"failed",interrupt:"interrupted",cancel:"cancelled"}[e.type];break;
+        case "retry":
+          field(data.reason,400,"Retry note");m.attempt++;m.status="pending";m.result=null;break;
+      }
+      m.history.push(e);
+    }
+    return [...missions.values()];
+  }
+  function decode(raw) {
+    if(raw===null) return [];
+    check(typeof raw==="string"&&raw.length<=2500000,"Invalid or oversized saved log.");
+    const s=JSON.parse(raw);
+    check(s&&s.version===1&&Array.isArray(s.events),"Unknown or invalid saved log version.");
+    replay(s.events);return s.events;
+  }
+  const encode=events=>JSON.stringify({version:1,events});
+  function append(events,event) {
+    const next=[...events,event];replay(next);check(encode(next).length<=2500000,"Mission log is full.");return next;
+  }
+  return Object.freeze({agents,labels,allowed,replay,decode,encode,append});
+})();
+if(typeof module!=="undefined")module.exports=Recovery;
+
+</script>
+<script>
+"use strict";
+(() => {
+const $=id=>document.getElementById(id);
+const node=(tag,text,klass)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(klass)n.className=klass;return n;};
+const key="mission-recovery-synthetic-demo.v1";
+const display={approve:"Approve attempt",start:"Start assignment",submit:"Submit result",accept:"Accept and complete",fail:"Mark failed",interrupt:"Mark interrupted",retry:"Request fresh approval",cancel:"Cancel mission"};
+let events=[],raw=null,volatile=false,blocked="",volatileCause="This browser will not save the log. Keep this page open.";
+try{raw=localStorage.getItem(key);}catch{volatile=true;}
+if(!volatile){try{events=Recovery.decode(raw);}catch{blocked="Saved log could not be validated. Changes are blocked to preserve it.";}
+if(!blocked){try{localStorage.setItem(key+".probe","1");localStorage.removeItem(key+".probe");}catch{volatile=true;volatileCause="This browser cannot save changes. The log below is now in memory only.";}}}
+const opt=(value,text)=>{const n=node("option",text);n.value=value;return n;};
+for(const [id,label] of Object.entries(Recovery.agents)){$("actor").append(opt(id,label));if(id!=="owner")$("route").append(opt(id,label));}
+$("actor").value="operator";
+function notice(text){$("notice").textContent=text;}
+function record(type,id,data){
+  if(blocked)throw Error(blocked);
+  const event={type,id,data,actor:$("actor").value,at:new Date().toISOString()};
+  const next=Recovery.append(events,event);
+  if(!volatile){
+    const current=localStorage.getItem(key);
+    if(current!==raw){blocked="The saved log changed in another tab. Reload here before making changes.";render();throw Error(blocked);}
+    const encoded=Recovery.encode(next);
+    localStorage.setItem(key,encoded);raw=encoded;
+  }
+  events=next;render();
+}
+function addField(form,tag,label,max){const l=node("label",label);const input=node(tag);input.required=true;input.maxLength=max;l.append(input);form.append(l);return input;}
+function actionForm(m,type){
+  const d=node("details",undefined,"actions");const s=node("summary",display[type]);d.append(s);
+  const form=node("form");let confirm,result,evidence,reason;
+  if(type==="approve"||type==="accept"){
+    const l=node("label",type==="approve"?"I approve this scope, assignee, and attempt in the simulation.":"I reviewed the result and its supporting evidence.","check");
+    confirm=node("input");confirm.type="checkbox";confirm.required=true;l.prepend(confirm);form.append(l);
+  }
+  if(type==="submit"){result=addField(form,"textarea","Result summary",1000);evidence=addField(form,"textarea","Evidence (synthetic reference or observation)",1000);}
+  if(["fail","interrupt","retry","cancel"].includes(type))reason=addField(form,"textarea",type==="retry"?"Recovery note (new attempt needs new approval)":"Reason",400);
+  const b=node("button",display[type],"primary");b.type="submit";form.append(b);
+  form.addEventListener("submit",e=>{
+    e.preventDefault();
+    const data={attempt:m.attempt};
+    if(confirm)data.confirmed=confirm.checked;
+    if(reason)data.reason=reason.value;
+    if(result){data.summary=result.value;data.evidence=evidence.value;}
+    try{record(type,m.id,data);notice(display[type]+" recorded for "+m.title+".");document.getElementById("ms-"+m.id)?.focus();}catch(err){notice(err.message);}
+  });
+  d.append(form);return d;
+}
+function render(){
+  $("storage").textContent=blocked||(volatile?volatileCause:"Saved on this browser when local storage is available. Keep one tab open at a time.");
+  const actor=$("actor").value,maker=["owner","operator","coordinator"].includes(actor);
+  $("create").hidden=!maker;
+  for(const x of $("create").elements)x.disabled=!!blocked;
+  const queue=$("queue");queue.replaceChildren();
+  const missions=Recovery.replay(events).reverse();
+  if(!missions.length)queue.append(node("p","No missions yet. Choose Fill sample to start.","note"));
+  for(const m of missions){
+    const box=node("article",undefined,"mission");box.setAttribute("aria-labelledby","ms-"+m.id);
+    const title=node("h3",m.title);title.id="ms-"+m.id;title.tabIndex=-1;
+    box.append(title,node("span",Recovery.labels[m.status],"badge"),node("p",Recovery.agents[m.creator]+" → "+Recovery.agents[m.assignee]+" · Attempt "+m.attempt,"note"),node("p",m.objective,"sub"));
+    if(m.result){box.append(node("h4","Submitted result"),node("p",m.result.summary,"sub"),node("h4","Evidence"),node("p",m.result.evidence,"sub"));}
+    if(["running","interrupted","failed"].includes(m.status))box.append(node("p","Nothing resumes automatically. The Owner role can record an interruption or request a fresh attempt where applicable.","note"));
+    const actions=blocked?[]:Recovery.allowed(m,actor);
+    for(const a of actions)box.append(actionForm(m,a));
+    if(!actions.length)box.append(node("p","No action for this role and status.","note"));
+    const d=node("details",undefined,"trail"),ol=node("ol",undefined,"history");
+    d.append(node("summary","Audit trail ("+m.history.length+")"));
+    for(const e of m.history){
+      const l=node("li",e.type.toUpperCase()+" · "+Recovery.agents[e.actor]+" · "+(e.data.attempt?"Attempt "+e.data.attempt+" · ":"")+e.at);
+      for(const k of ["reason","summary","evidence"])if(e.data[k])l.append(node("div",k+": "+e.data[k],"sub"));
+      ol.append(l);
+    }d.append(ol);box.append(d);queue.append(box);
+  }
+}
+$("actor").addEventListener("change",()=>{render();notice("Simulating "+Recovery.agents[$("actor").value]+".");});
+$("create").addEventListener("submit",e=>{
+  e.preventDefault();
+  try{
+    const id=typeof crypto.randomUUID==="function"?crypto.randomUUID():Date.now().toString(36)+"-"+Array.from(crypto.getRandomValues(new Uint8Array(8)),x=>x.toString(16).padStart(2,"0")).join("");
+    record("create",id,{title:$("title").value,assignee:$("route").value,objective:$("objective").value});
+    $("create").reset();notice("Mission created. Switch to Owner and simulate approval before it can start.");document.getElementById("ms-"+id)?.focus();
+  }catch(err){notice(err.message);}
+});
+$("sample").addEventListener("click",()=>{$("title").value="Audit a synthetic handoff";$("route").value="engineer";$("objective").value="Compare two fictional evidence labels. Record the mismatch and a synthetic evidence reference. Do not contact anyone.";});
+window.addEventListener("storage",e=>{if(!volatile&&(e.key===key||e.key===null)&&e.newValue!==raw){blocked="The saved log changed in another tab. Reload here before making changes.";render();}});
+render();
+})();
+
+</script>
+</body></html>
