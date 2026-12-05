@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>M.A.Y.A. | Conversation Continuity</title>
+<style>
+:root{color-scheme:dark;font:16px/1.5 system-ui;--base:#0e0c10;--card:#211820;--line:#523644;--fg:#fff0f5;--quiet:#d5b8c3;--glow:#ff86b1}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#271423,var(--base) 55%);color:var(--fg);padding:16px max(16px,env(safe-area-inset-right)) 38px max(16px,env(safe-area-inset-left));overflow-wrap:anywhere}main{max-width:660px;margin:auto}.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:15px;margin:12px 0}.hero{display:grid;grid-template-columns:72px minmax(0,1fr);align-items:center;gap:14px}.hero img{width:72px;height:82px;object-fit:cover;border-radius:14px;border:1px solid var(--line);background:var(--base)}h1{font-size:clamp(1.6rem,7vw,2.5rem);margin:0}h2{font-size:1.15rem;margin:0 0 8px}.muted{color:var(--quiet)}.flag{font-size:.85rem;color:var(--glow);font-weight:700}#state{font-weight:650;margin:0}#transcript article{border-top:1px solid var(--line);padding-top:8px}.user,.maya,pre{white-space:pre-wrap}article p{margin:.3rem 0}label{display:block}.check{display:flex;align-items:center;gap:8px;min-height:44px}textarea{display:block;width:100%;border:1px solid #9a657a;border-radius:10px;background:var(--base);color:var(--fg);font:inherit;min-height:84px;padding:9px}button{min-height:44px;font:inherit;padding:7px 13px;margin-top:8px;border:1px solid #9a657a;border-radius:10px;background:#37212f;color:var(--fg)}button.primary{background:var(--glow);color:#230916;font-weight:700}button:disabled{opacity:.55}button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid #ffd3e2;outline-offset:2px}.row{display:flex;gap:8px;flex-wrap:wrap}.sr{font-size:.92rem}pre{background:var(--base);padding:10px;border-radius:8px;overflow-wrap:anywhere;max-height:300px;overflow:auto}body[data-state=thinking] .hero img,body[data-state=responding] .hero img{border-color:var(--glow)}
+#presence{display:block;width:100%;height:72px;border:1px solid var(--line);border-radius:12px;margin:10px 0;background:#000}#presence[hidden]{display:none}
+</style></head><body><main>
+<header class="panel hero"><img alt="Geometric test avatar" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI3MiIgaGVpZ2h0PSI4MiIgdmlld0JveD0iMCAwIDcyIDgyIj48cmVjdCB3aWR0aD0iNzIiIGhlaWdodD0iODIiIGZpbGw9IiMyMTE4MjAiLz48Y2lyY2xlIGN4PSIzNiIgY3k9IjQwIiByPSIyNCIgZmlsbD0iIzM2MWUzMSIgc3Ryb2tlPSIjZmY4NmIxIi8+PHBhdGggZD0iTTM2IDIwIDQxIDM0IDU2IDM5IDQxIDQ0IDM2IDU5IDMxIDQ0IDE2IDM5IDMxIDM0WiIgZmlsbD0iI2ZmODZiMSIvPjwvc3ZnPg=="><div><p class="flag">☆ · IPHONE SAFARI TEST</p><h1>M.A.Y.A.</h1><p id="identity" class="muted"></p></div></header>
+<details class="panel"><summary>iPhone test steps</summary><ol><li>In Safari, send “Remember the codename is Umbra” and check that you can reach Send and read the reply with the keyboard open.</li><li>Close this tab, reopen the same link, then ask “What is the codename?” Look for “umbra” in the reply.</li><li>Send one more fictional message, then immediately tap Cancel response. If the reply wins the race, note that. At the bottom, try Inspect local draft, then tick the confirmation and clear. Check that Conversation is empty.</li></ol><p>If you already use VoiceOver or Reduce Motion, note whether controls are announced clearly or the test animation stays still.</p></details>
+<canvas id="presence" aria-hidden="true" hidden></canvas>
+<section class="panel" aria-labelledby="conversation"><h2 id="conversation">Conversation</h2><p class="muted">Fictional test messages only. Replies are simulated and this draft stays in Safari. The portrait and animation here are test stand-ins.</p><p id="state" role="status" aria-live="polite"></p><div id="transcript"></div></section>
+<section class="panel"><form id="chat"><label for="message">Message Maya</label><textarea id="message" maxlength="1200" required placeholder="Use fictional text only"></textarea><div class="row"><button id="send" class="primary" type="submit">Send simulated message</button><button id="stop" type="button" disabled>Cancel response</button></div></form><p id="notice" role="status" aria-live="polite"></p><p class="muted sr">Try “Remember the codename is Umbra”, then “What is the codename?”</p></section>
+<section class="panel"><h2>Prototype data</h2><p class="muted">Inspect or clear only this prototype’s local draft. No other Maya storage is changed.</p><button id="inspect" type="button" aria-controls="stored" aria-expanded="false">Inspect local draft</button><pre id="stored" hidden></pre><label class="check"><input id="clear-confirm" type="checkbox"> Clear only this local draft</label><button id="clear" type="button" disabled>Clear draft</button></section>
+</main><script>window.MAYA_IDENTITY_CONFIG = Object.freeze({display_name:"M.A.Y.A.",version:"Safari test"});</script><script>"use strict";
+const Continuity=(()=>{
+ const KEY="maya.safari-acceptance.synth.v1", SCHEMA="maya.synthetic-continuity/v1";
+ const MAX_TURNS=24, MAX_TEXT=1200, MAX_REPLY=1000, MAX_RAW=95000;
+ const states=new Set(["thinking","responding","completed","cancelled","interrupted"]);
+ const pending=s=>s==="thinking"||s==="responding";
+ const requireIt=(ok,message)=>{if(!ok)throw Error(message);};
+ const fits=(s,max)=>typeof s==="string"&&s.length>0&&s.length<=max&&s.trim()===s;
+ const shape=(o,keys)=>o&&typeof o==="object"&&!Array.isArray(o)&&Object.keys(o).sort().join()===keys;
+ const blank=()=>({schema:SCHEMA,turns:[]});
+ function validate(data){
+  requireIt(shape(data,"schema,turns")&&data.schema===SCHEMA&&Array.isArray(data.turns)&&data.turns.length<=MAX_TURNS,"Saved draft format is invalid.");
+  const ids=new Set();
+  for(let i=0;i<data.turns.length;i++){
+   const v=data.turns[i];
+   requireIt(shape(v,"id,input,reply,state")&&typeof v.id==="string"&&/^[a-z0-9-]{6,80}$/.test(v.id)&&!ids.has(v.id)&&fits(v.input,MAX_TEXT)&&states.has(v.state),"Saved turn is invalid.");
+   requireIt(v.state==="completed"?fits(v.reply,MAX_REPLY):v.reply===null,"Saved response does not match its state.");
+   requireIt(!pending(v.state)||i===data.turns.length-1,"More than one turn is pending.");
+   ids.add(v.id);
+  }
+  return data;
+ }
+ function decode(raw){
+  if(raw===null)return blank();
+  requireIt(typeof raw==="string"&&raw.length<=MAX_RAW,"Saved draft exceeds its limit.");
+  return validate(JSON.parse(raw));
+ }
+ function encode(s){const raw=JSON.stringify(validate(s));requireIt(raw.length<=MAX_RAW,"Draft exceeds its limit.");return raw;}
+ function begin(s,id,input){
+  validate(s);requireIt(!pending(s.turns.at(-1)?.state),"A response is already in progress.");
+  requireIt(s.turns.length<MAX_TURNS,"Draft is full. Copy it before clearing.");
+  requireIt(typeof input==="string"&&fits(input.trim(),MAX_TEXT),"Enter 1–1200 characters.");
+  return validate({...s,turns:[...s.turns,{id,input:input.trim(),state:"thinking",reply:null}]});
+ }
+ function advance(s,id,to,reply=null){
+  validate(s);const t=s.turns.at(-1);
+  requireIt(t?.id===id&&pending(t.state),"This turn is no longer active.");
+  requireIt((t.state==="thinking"&&to==="responding")||(t.state==="responding"&&to==="completed")||to==="cancelled"||to==="interrupted","Invalid state change.");
+  return validate({...s,turns:[...s.turns.slice(0,-1),{...t,state:to,reply}]});
+ }
+ function restore(s){validate(s);const t=s.turns.at(-1);return pending(t?.state)?advance(s,t.id,"interrupted"):s;}
+ function contextBefore(s,id){
+  validate(s);const i=s.turns.findIndex(t=>t.id===id);
+  requireIt(i>=0,"No such turn.");
+  return s.turns.slice(0,i).filter(t=>t.state==="completed").map(({input,reply})=>({input,reply}));
+ }
+ // Deterministic demonstration only. A narrow grammar handles fictional facts;
+ // all other free-form input still exercises the full turn lifecycle.
+ function mock(input,context){
+  if(/^(?:please\s+)?(?:remember|note)\b/i.test(input)&&/\b(?:color|animal|codename)\s+is\s+[a-z][a-z -]{0,38}\s*[.!?]?$/i.test(input))return "Noted for this simulated conversation.";
+  const subject=input.match(/\b(color|animal|codename)\b/i)?.[1]?.toLowerCase();
+  if(subject&&(/\b(?:what|recall|remind)\b/i.test(input)||/\?$/.test(input))){
+   for(let i=context.length-1;i>=0;i--){
+    const m=context[i].input.match(/^(?:please\s+)?(?:remember|note)\b.*\b(color|animal|codename)\s+is\s+([a-z][a-z -]{0,38})\s*[.!?]?$/i);
+    if(m?.[1].toLowerCase()===subject)return "In this simulation, the "+subject+" is "+m[2].trim()+".";
+   }
+   return "No saved simulated "+subject+" in the completed turns.";
+  }
+  return context.length?"Mock reply. I received this and can see "+context.length+" earlier completed turn"+(context.length===1?".":"s."):"Mock reply. I received your message; no provider was contacted.";
+ }
+ function createSession(storage){
+  let raw=null,s=blank(),blocked="";
+  try{raw=storage.getItem(KEY);s=decode(raw);const recovered=restore(s);if(recovered!==s){const next=encode(recovered);if(storage.getItem(KEY)!==raw)throw Error("The draft changed in another tab. Reload first.");storage.setItem(KEY,next);raw=next;s=recovered;}}
+  catch(e){blocked="Stored conversation could not be opened safely. Nothing was cleared.";}
+  function current(){return structuredClone(s);}
+  function same(){requireIt(storage.getItem(KEY)===raw,"Another tab changed this draft. Reload before editing.");}
+  function write(next){
+   requireIt(!blocked,blocked);const enc=encode(next);
+   try{same();storage.setItem(KEY,enc);}catch(e){blocked="The draft can’t be saved safely. Reload before continuing.";throw Error(blocked);}
+   raw=enc;s=next;return current();
+  }
+  return {current,status:()=>blocked,begin:(id,input)=>write(begin(s,id,input)),advance:(id,to,reply)=>write(advance(s,id,to,reply)),context:id=>contextBefore(s,id),inspect:()=>raw??encode(s),clear:()=>{same();storage.removeItem(KEY);raw=null;s=blank();blocked="";}};
+ }
+ return {KEY,SCHEMA,blank,decode,encode,begin,advance,restore,contextBefore,mock,createSession,pending};
+})();
+if(typeof module!=="undefined"&&module.exports)module.exports=Continuity;
+</script><script>function createPresence(canvas){
+ const ctx=canvas.getContext("2d");let frame=0,reduced=false,shown=true,mood="Idle";
+ const rate={Idle:0.35,Listening:0.75,Processing:1.6,Speaking:1.1};
+ function stop(){if(frame)cancelAnimationFrame(frame);frame=0;}
+ function draw(t){
+  frame=0;if(!shown||document.hidden||canvas.hidden)return;
+  const {width:w,height:h}=canvas.getBoundingClientRect();if(!w||!h)return;
+  const n=Math.min(window.devicePixelRatio||1,2);
+  if(canvas.width!==Math.round(w*n)||canvas.height!==Math.round(h*n)){canvas.width=Math.round(w*n);canvas.height=Math.round(h*n);}
+  ctx.setTransform(n,0,0,n,0,0);ctx.fillStyle="#100a11";ctx.fillRect(0,0,w,h);
+  for(let i=0;i<27;i++){const t0=reduced?0:t*.002*rate[mood];const x=w*(.14+.72*i/26),y=h*(.5+.19*Math.sin(i*.42+t0));ctx.fillStyle=i%4===0?"#ffd3e2":"#ff86b1";ctx.fillRect(x,y,i%4===0?4:2,2);}
+  if(!reduced)frame=requestAnimationFrame(draw);
+ }
+ function refresh(){stop();if(shown&&!document.hidden&&!canvas.hidden){if(reduced)draw(0);else frame=requestAnimationFrame(draw);}}
+ new ResizeObserver(refresh).observe(canvas);
+ if(typeof IntersectionObserver==="function")new IntersectionObserver(([e])=>{shown=e.isIntersecting;refresh();}).observe(canvas);
+ document.addEventListener("visibilitychange",refresh);
+ return {setMood(value){mood=value;if(reduced)refresh();},setReduced(value){reduced=value;refresh();}};
+}</script><script>"use strict";
+const PresenceAdapter=(()=>{
+ function create({driver,delay,cancelDelay}){
+  let pulse=null,mood="Idle";
+  function set(next){if(next!==mood){mood=next;driver.setMood(next);}}
+  function clear(){if(pulse!==null){cancelDelay(pulse);pulse=null;}}
+  return {update(state,{typing=false,justCompleted=false}={}){
+   if(state==="thinking"||state==="responding"){clear();set("Processing");return;}
+   if(state==="cancelled"||state==="interrupted"){clear();set("Idle");return;}
+   if(typing){clear();set("Listening");return;}
+   if(justCompleted){clear();set("Speaking");pulse=delay(()=>{pulse=null;set("Idle");},650);return;}
+   if(pulse===null)set("Idle");
+  },setReduced(v){driver.setReduced(!!v);}};
+ }
+ return {create};
+})();
+if(typeof module!=="undefined"&&module.exports)module.exports=PresenceAdapter;
+</script><script>"use strict";
+(()=>{
+const get=id=>document.getElementById(id);
+let storage;try{storage=window.localStorage;}catch{storage={getItem(){throw Error("Storage unavailable");}};}
+const session=Continuity.createSession(storage);
+const ST={thinking:"Thinking (simulated)",responding:"Responding (simulated)",completed:"Complete",cancelled:"Cancelled",interrupted:"Interrupted after reload"};
+const pre=get("stored"), state=get("state"), input=get("message"), send=get("send"), stop=get("stop");
+let serial=0, activeTimer=null, phaseTimer=null, stale=false, lastPaint=null;
+let visuals=null;
+const canvas=get("presence");
+try{
+ if(typeof ResizeObserver==="function"&&typeof requestAnimationFrame==="function"&&typeof cancelAnimationFrame==="function"&&canvas?.getContext?.("2d")){
+  const prefers=window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  canvas.hidden=false;
+  visuals=PresenceAdapter.create({driver:createPresence(canvas),delay:setTimeout,cancelDelay:clearTimeout});
+  visuals.setReduced(prefers?.matches??true);
+  if(prefers?.addEventListener)prefers.addEventListener("change",e=>visuals.setReduced(e.matches));
+  else if(prefers?.addListener)prefers.addListener(e=>visuals.setReduced(e.matches));
+ }
+}catch{canvas.hidden=true;visuals=null;}
+const clearTimers=()=>{clearTimeout(activeTimer);clearTimeout(phaseTimer);activeTimer=phaseTimer=null;};
+function text(tag,s,cls){const node=document.createElement(tag);node.textContent=s;if(cls)node.className=cls;return node;}
+function render(){
+ const current=session.current(), last=current.turns.at(-1), active=Continuity.pending(last?.state);
+ const root=get("transcript");root.replaceChildren();
+ if(!current.turns.length)root.append(text("p","No turns yet. Use fictional data only.","muted"));
+ for(const t of current.turns){
+  const item=document.createElement("article");item.append(text("p","You: "+t.input,"user"),text("p",stale&&Continuity.pending(t.state)?"Stale snapshot (not running)":ST[t.state],"muted"));
+  if(t.reply!==null)item.append(text("p",window.MAYA_IDENTITY_CONFIG.display_name+": "+t.reply,"maya"));
+  root.append(item);
+ }
+ state.textContent=(stale?"Read-only: another tab changed this draft. Reload to continue.":session.status())||(last?ST[last.state]:"Ready");
+ document.body.dataset.state=stale?"stale":last?.state||"ready";
+ input.disabled=stale;
+ if(stale)canvas.hidden=true;
+ visuals?.update(stale?"cancelled":last?.state,{justCompleted:!stale&&lastPaint?.state==="responding"&&last?.state==="completed"&&lastPaint.id===last.id});
+ lastPaint=last??null;
+ send.disabled=stale||!!session.status()||active||current.turns.length>=24;
+ stop.disabled=stale||!active||!!session.status();
+ get("clear").disabled=stale||!get("clear-confirm").checked;
+ if(!pre.hidden)pre.textContent=session.inspect();
+}
+function notice(s){get("notice").textContent=s;}
+function doOrShow(fn){try{fn();notice("");}catch(e){notice(e.message);}render();}
+get("chat").addEventListener("submit",e=>{
+ e.preventDefault();
+ if(stale)return;
+ doOrShow(()=>{
+  const id=window.crypto?.randomUUID?.()??"mock-"+Date.now().toString(36)+"-"+(++serial).toString(36);
+  session.begin(id,input.value);input.value="";
+  activeTimer=setTimeout(()=>doOrShow(()=>{
+   session.advance(id,"responding");
+   phaseTimer=setTimeout(()=>doOrShow(()=>session.advance(id,"completed",Continuity.mock(session.current().turns.at(-1).input,session.context(id)))),380);
+  }),440);
+ });
+});
+stop.addEventListener("click",()=>doOrShow(()=>{if(stale)return;const last=session.current().turns.at(-1);if(last&&Continuity.pending(last.state)){clearTimers();session.advance(last.id,"cancelled");input.focus();}}));
+get("inspect").addEventListener("click",()=>{pre.hidden=!pre.hidden;get("inspect").setAttribute("aria-expanded",String(!pre.hidden));render();});
+get("clear-confirm").addEventListener("change",()=>get("clear").disabled=stale||!get("clear-confirm").checked);
+get("clear").addEventListener("click",()=>doOrShow(()=>{if(stale||!get("clear-confirm").checked)return;clearTimers();visuals?.update("cancelled");session.clear();get("clear-confirm").checked=false;get("clear").disabled=true;}));
+input.addEventListener("input",()=>{if(stale)return;const latest=session.current().turns.at(-1);visuals?.update(latest?.state,{typing:!!input.value.trim()});});
+window.addEventListener("storage",e=>{if(e.key===Continuity.KEY||e.key===null){stale=true;clearTimers();render();}});
+get("identity").textContent=window.MAYA_IDENTITY_CONFIG.display_name+" · Identity "+window.MAYA_IDENTITY_CONFIG.version;
+render();
+})();
+</script></body></html>
